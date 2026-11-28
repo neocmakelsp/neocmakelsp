@@ -11,38 +11,38 @@ rust-version = "1.99.0"
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
 [dependencies]
-anyhow = "1.0.104"
-clap = { version = "4.6.7", features = ["derive"] }
-clap_complete = { version = "4.6.11", features = ["unstable-dynamic"] }
-cli-table = "0.5.0"
+anyhow = "1.0.105"
+clap = { version = "4.6.10", features = ["derive"] }
+clap_complete = { version = "4.6.12", features = ["unstable-dynamic"] }
+cli-table = "0.6.0"
 dashmap = "6.2.1"
 dialoguer = { version = "0.12", features = ["fuzzy-select"] }
 etcetera = "0.11.0"
 glob = "0.3.4"
-ignore = "0.4.33"
+ignore = "0.4.35"
 jiff = { version = "1.0.3", features = ["serde"] }
 nu-ansi-term = "0.50.3"
 pathdiff = "0.2.3"
-regex = "1.13.1"
+regex = "1.13.2"
 rust-ini = "0.21.3"
 serde = { version = "1.0.229", features = ["derive"] }
-serde_json = "1.0.151"
-similar = "3.2.0"
+serde_json = "1.0.154"
+similar = "3.2.1"
 syntect = "5.3.0"
-tokio = { version = "1.53.1", features = ["full"] }
-toml = "1.1.6"
+tokio = { version = "1.54.1", features = ["full"] }
+toml = "1.2.3"
 tower-lsp = { package = "tower-lsp-f", version = "0.26.0" }
 tracing = "0.1.44"
 tracing-subscriber = "0.3.23"
 
-tree-sitter = "0.27.0"
+tree-sitter = "0.27.2"
 tree-sitter-cmake = "0.7.6"
 treesitter_kind_collector = "0.2.0"
 unicode-segmentation = "1.13.3"
 
 [dev-dependencies]
 assert_cmd = "2.2.2"
-indoc = "2.0.7"
+indoc = "2.0.8"
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
 
