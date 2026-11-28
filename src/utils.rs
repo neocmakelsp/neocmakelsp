@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex};
 
 use etcetera::BaseStrategy;
-use jiff::{SpanTotal, Timestamp, Unit};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tower_lsp::lsp_types::{CompletionItem, Uri};
 
@@ -115,11 +115,10 @@ where
         if !TIME_CHECK {
             return false;
         }
+        const ONE_MONGTH_HOURS: i64 = 28 * 24;
 
         let span = Timestamp::now() - self.date;
-        span.total(SpanTotal::from(Unit::Day).days_are_24_hours())
-            .unwrap()
-            > 28.0
+        span.as_hours() > ONE_MONGTH_HOURS
     }
 }
 
