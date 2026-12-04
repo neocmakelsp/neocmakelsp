@@ -469,8 +469,10 @@ pub async fn getcompletions<P: AsRef<Path>>(
                 true,
                 find_cmake_in_package,
             ) {
-                let messages: Vec<CompletionItem> =
-                    message.into_values().map(|info| info.completion).collect();
+                let messages: Vec<CompletionItem> = message
+                    .into_values()
+                    .filter_map(|info| info.get_completion())
+                    .collect();
                 completions.extend(messages);
             }
 
