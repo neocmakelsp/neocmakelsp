@@ -268,14 +268,30 @@
 //# })
 //# ]
 
+use serde::{Deserialize, Serialize};
+
+use tower_lsp::lsp_types::DiagnosticSeverity;
+
 #[allow(unused)]
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Level {
     Conversion,
     Refactor,
     Warning,
     Error,
     Fatal,
+}
+
+impl From<Level> for DiagnosticSeverity {
+    fn from(val: Level) -> Self {
+        match val {
+            Level::Error => Self::Error,
+            Level::Fatal => Self::Warning,
+            Level::Warning => Self::Warning,
+            Level::Refactor => Self::Information,
+            Level::Conversion => Self::Hint,
+        }
+    }
 }
 
 impl Level {
@@ -288,7 +304,7 @@ impl Level {
             Self::Fatal => 'F',
         }
     }
-    fn gen_header(&self, id: &str) -> String {
+    pub fn gen_header(&self, id: &str) -> String {
         format!("[{}{}]", self.level_char(), id)
     }
 }
@@ -296,10 +312,15 @@ impl Level {
 pub trait Rules {
     fn id() -> &'static str;
     fn level() -> Level;
-    #[allow(unused)]
     fn description() -> &'static str;
     fn header() -> String {
         Self::level().gen_header(Self::id())
+    }
+    fn get_id(&self) -> &'static str {
+        Self::id()
+    }
+    fn get_level(&self) -> Level {
+        Self::level()
     }
 }
 
@@ -321,7 +342,7 @@ pub mod conversion {
     }
     impl UpDownCase {
         pub fn gen_msg(&self, check_info: &str) -> String {
-            format!("{} {check_info}", Self::header())
+            check_info.to_owned()
         }
     }
 
@@ -340,10 +361,7 @@ pub mod conversion {
     }
     impl LineTooLong {
         pub fn gen_msg(&self, len: usize, max_len: usize) -> String {
-            format!(
-                "{} Line too long ({len}/{max_len})",
-                Self::level().gen_header(Self::id())
-            )
+            format!("Line too long ({len}/{max_len})",)
         }
     }
 }
@@ -368,7 +386,7 @@ pub mod error {
 
     impl GrammarError {
         pub fn gen_msg(&self) -> String {
-            format!("{} {}", Self::header(), Self::description())
+            Self::description().to_owned()
         }
     }
 
@@ -389,7 +407,7 @@ pub mod error {
 
     impl IncludeNoArgument {
         pub fn gen_msg(&self) -> String {
-            format!("{} {}", Self::header(), Self::description())
+            Self::description().to_owned()
         }
     }
 
@@ -410,16 +428,10 @@ pub mod error {
 
     impl FileOrDirMissing {
         pub fn directory_error_msg(&self, file_name: &str) -> String {
-            format!(
-                "{} Directory \"{file_name}\" does not exist or is inaccessible",
-                Self::header()
-            )
+            format!("Directory \"{file_name}\" does not exist or is inaccessible",)
         }
         pub fn file_error_msg(&self, file_name: &str) -> String {
-            format!(
-                "{} File \"{file_name}\" does not exist or is inaccessible",
-                Self::header()
-            )
+            format!("File \"{file_name}\" does not exist or is inaccessible",)
         }
     }
 
@@ -439,7 +451,7 @@ pub mod error {
     }
     impl IncludeFileError {
         pub fn gen_msg(&self, file_name: &str) -> String {
-            format!("{} \"{file_name}\" contains grammar error", Self::header())
+            format!("\"{file_name}\" contains grammar error")
         }
     }
 
@@ -481,10 +493,7 @@ pub mod error {
 
     impl AddSubdirectoryAFile {
         pub fn gen_msg(&self, file_name: &str) -> String {
-            format!(
-                "{} Mistake add a file {file_name} as a subdirectory",
-                Self::header()
-            )
+            format!("Mistake add a file {file_name} as a subdirectory",)
         }
     }
 
@@ -505,7 +514,7 @@ pub mod error {
 
     impl MissingPackage {
         pub fn gen_msg(&self, package: &str) -> String {
-            format!("{} Cannot find package {package}", Self::header())
+            format!("Cannot find package {package}")
         }
     }
 }
@@ -528,7 +537,7 @@ pub mod warn {
     }
     impl Deprecated {
         pub fn gen_msg(&self, cmd_name: &str) -> String {
-            format!("{} the {cmd_name} is deprecated", Self::header())
+            format!("the {cmd_name} is deprecated")
         }
     }
 }

@@ -3,10 +3,9 @@ use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail};
 use ignore::Walk;
-use tower_lsp::lsp_types::{Diagnostic, Message};
 
 use crate::config::CONFIG;
-use crate::grammar::{LintConfigInfo, checkerror};
+use crate::grammar::{CMakeDiagnostic, LintConfigInfo, checkerror};
 
 /// Lint CMake files and print their diagnostics.
 ///
@@ -79,11 +78,8 @@ fn is_cmake_file(path: &Path) -> bool {
             .is_some_and(|extension| extension == "cmake")
 }
 
-fn print_diagnostic(path: &Path, diagnostic: &Diagnostic) {
-    let message = match &diagnostic.message {
-        Message::String(message) => message.as_str(),
-        Message::MarkupContent(content) => content.value.as_str(),
-    };
+fn print_diagnostic(path: &Path, diagnostic: &CMakeDiagnostic) {
+    let message = diagnostic.header_msg();
     println!(
         "{}:{}:{}: {}",
         display_path(path),

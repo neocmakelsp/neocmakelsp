@@ -135,7 +135,14 @@ impl Backend {
 
         if let Some(pusheddiagnoses) = checkerror(&file_path, context, lint_info) {
             self.client
-                .publish_diagnostics(uri, pusheddiagnoses, None)
+                .publish_diagnostics(
+                    uri,
+                    pusheddiagnoses
+                        .into_iter()
+                        .map(|diagnostic| diagnostic.into_lsp_diagnostic())
+                        .collect(),
+                    None,
+                )
                 .await;
         } else {
             self.client.publish_diagnostics(uri, vec![], None).await;
@@ -883,7 +890,10 @@ impl LanguageServer for Backend {
                     related_documents: None,
                     full_document_diagnostic_report: FullDocumentDiagnosticReport {
                         result_id: None,
-                        items: pusheddiagnoses,
+                        items: pusheddiagnoses
+                            .into_iter()
+                            .map(|diagnostic| diagnostic.into_lsp_diagnostic())
+                            .collect(),
                     },
                 },
             ),
