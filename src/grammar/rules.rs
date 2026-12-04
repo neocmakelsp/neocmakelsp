@@ -313,11 +313,8 @@ pub trait Rules {
     fn id() -> &'static str;
     fn level() -> Level;
     fn description() -> &'static str;
-    fn header() -> String {
+    fn get_header(&self) -> String {
         Self::level().gen_header(Self::id())
-    }
-    fn get_id(&self) -> &'static str {
-        Self::id()
     }
     fn get_level(&self) -> Level {
         Self::level()
@@ -472,7 +469,7 @@ pub mod error {
 
     impl IncludeADir {
         pub fn gen_msg(&self, dir_name: &str) -> String {
-            format!("{} Misincluded a directory \"{dir_name}\"", Self::header())
+            format!("Misincluded a directory \"{dir_name}\"")
         }
     }
 
