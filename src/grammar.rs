@@ -68,7 +68,7 @@ pub struct CMakeDiagnostic {
     pub range: tower_lsp::lsp_types::Range,
     pub message: String,
     pub level: rules::Level,
-    pub id: Option<String>,
+    header: Option<String>,
     tags: Option<Vec<DiagnosticTag>>,
 }
 
@@ -87,8 +87,8 @@ impl CMakeDiagnostic {
         }
     }
     pub fn header_msg(&self) -> String {
-        match &self.id {
-            Some(id) => format!("{} {}", self.level.gen_header(id), self.message),
+        match &self.header {
+            Some(header) => format!("{} {}", header, self.message),
             None => self.message.clone(),
         }
     }
@@ -173,7 +173,7 @@ fn run_cmake_lint<P: AsRef<Path>>(
                     length: len as u32,
                     max: max_len as u32,
                 },
-                id: Some(C_LINE_TOO_LONG.get_id().to_owned()),
+                header: Some(C_LINE_TOO_LONG.get_header()),
                 level: rules::Level::Conversion,
                 tags: None,
             });
@@ -230,7 +230,7 @@ fn run_extra_lint<P: AsRef<Path>>(path: P) -> Option<Vec<CMakeDiagnostic>> {
                 range,
                 message,
                 error_type,
-                id: None,
+                header: None,
                 level,
                 tags: None,
             });
@@ -264,7 +264,7 @@ fn checkerror_inner<P: AsRef<Path>>(
             range,
             message: E_GRAMMAR_ERROR.gen_msg(),
             error_type: ErrorType::Gammar,
-            id: Some(E_GRAMMAR_ERROR.get_id().to_owned()),
+            header: Some(E_GRAMMAR_ERROR.get_header()),
             level: E_GRAMMAR_ERROR.get_level(),
             tags: None,
         }]);
@@ -290,7 +290,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                 range,
                 message: E_GRAMMAR_ERROR.gen_msg(),
                 level: E_GRAMMAR_ERROR.get_level(),
-                id: Some(E_GRAMMAR_ERROR.get_id().to_owned()),
+                header: Some(E_GRAMMAR_ERROR.get_header()),
                 tags: None,
             });
         }
@@ -318,7 +318,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                     command_case,
                     name: name.to_owned(),
                 },
-                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                header: Some(C_UPDOWNCASE.get_header()),
                 level: C_UPDOWNCASE.get_level(),
                 tags: None,
             });
@@ -344,7 +344,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                     command_case,
                     name: name.to_owned(),
                 },
-                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                header: Some(C_UPDOWNCASE.get_header()),
                 level: C_UPDOWNCASE.get_level(),
                 tags: None,
             });
@@ -369,7 +369,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                 range,
                 message,
                 error_type: ErrorType::Other,
-                id: Some(W_DEPRECATED.get_id().to_owned()),
+                header: Some(W_DEPRECATED.get_header()),
                 level: W_DEPRECATED.get_level(),
                 tags: Some(vec![DiagnosticTag::Deprecated]),
             });
@@ -393,7 +393,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                     command_case,
                     name: name.to_owned(),
                 },
-                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                header: Some(C_UPDOWNCASE.get_header()),
                 level: C_UPDOWNCASE.get_level(),
                 tags: None,
             });
@@ -418,7 +418,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                         range,
                         message: W_MISSING_PACKAGE.gen_msg(name),
                         error_type: ErrorType::Other,
-                        id: Some(W_MISSING_PACKAGE.get_id().to_owned()),
+                        header: Some(W_MISSING_PACKAGE.get_header()),
                         level: W_MISSING_PACKAGE.get_level(),
                         tags: None,
                     });
@@ -450,7 +450,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                     range,
                     message: E_INCLUDE_NO_ARGUMENT.gen_msg(),
                     error_type: ErrorType::Other,
-                    id: Some(E_INCLUDE_NO_ARGUMENT.get_id().to_owned()),
+                    header: Some(E_INCLUDE_NO_ARGUMENT.get_header()),
                     level: E_INCLUDE_NO_ARGUMENT.get_level(),
                     tags: None,
                 });
@@ -480,7 +480,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                                 range,
                                 message: W_ADD_SUBDIRECTORY_A_FILE.gen_msg(&path_name),
                                 error_type: ErrorType::Other,
-                                id: Some(W_ADD_SUBDIRECTORY_A_FILE.get_id().to_owned()),
+                                header: Some(W_ADD_SUBDIRECTORY_A_FILE.get_header()),
                                 level: W_ADD_SUBDIRECTORY_A_FILE.get_level(),
                                 tags: None,
                             });
@@ -491,7 +491,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                                 range,
                                 message: W_INCLUDE_FILE_ERROR.gen_msg(&path_name),
                                 error_type: ErrorType::Other,
-                                id: Some(W_INCLUDE_FILE_ERROR.get_id().to_owned()),
+                                header: Some(W_INCLUDE_FILE_ERROR.get_header()),
                                 level: W_INCLUDE_FILE_ERROR.get_level(),
                                 tags: None,
                             });
@@ -510,7 +510,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                             range,
                             message: W_INCLUDE_A_DIR.gen_msg(&path_name),
                             error_type: ErrorType::Other,
-                            id: Some(W_INCLUDE_A_DIR.get_id().to_owned()),
+                            header: Some(W_INCLUDE_A_DIR.get_header()),
                             level: W_INCLUDE_A_DIR.get_level(),
                             tags: None,
                         });
@@ -532,7 +532,7 @@ fn checkerror_inner<P: AsRef<Path>>(
                         range,
                         message,
                         error_type: ErrorType::Other,
-                        id: Some(E_FILE_OR_DIR_MISSING.get_id().to_owned()),
+                        header: Some(E_FILE_OR_DIR_MISSING.get_header()),
                         level: E_FILE_OR_DIR_MISSING.get_level(),
                         tags: None,
                     });
