@@ -4,13 +4,14 @@ use std::process::Command;
 use std::sync::LazyLock;
 
 use serde::{Deserialize, Serialize};
-use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity, Position};
+use tower_lsp::lsp_types::{Diagnostic, DiagnosticTag, Position};
 use tree_sitter::{Point, Query, QueryCursor, StreamingIterator};
 use unicode_segmentation::UnicodeSegmentation;
 
 use crate::complete::builtin::BUILTIN_COMMAND_SIGNATURE_RES;
 use crate::config::{self, CONFIG, CommandCase};
 use crate::consts::TREESITTER_CMAKE_LANGUAGE;
+use crate::grammar::rules::Rules;
 use crate::grammar::rules::error::{
     E_FILE_OR_DIR_MISSING, W_ADD_SUBDIRECTORY_A_FILE, W_INCLUDE_A_DIR, W_INCLUDE_FILE_ERROR,
     W_MISSING_PACKAGE,
@@ -61,6 +62,38 @@ pub enum ErrorType {
     Other,
 }
 
+#[derive(Debug, Serialize, Deserialize)]
+pub struct CMakeDiagnostic {
+    pub error_type: ErrorType,
+    pub range: tower_lsp::lsp_types::Range,
+    pub message: String,
+    pub level: rules::Level,
+    pub id: Option<String>,
+    tags: Option<Vec<DiagnosticTag>>,
+}
+
+impl CMakeDiagnostic {
+    pub fn into_lsp_diagnostic(self) -> Diagnostic {
+        Diagnostic {
+            range: self.range,
+            severity: Some(self.level.into()),
+            code: None,
+            code_description: None,
+            source: None,
+            message: self.message.into(),
+            tags: self.tags,
+            related_information: None,
+            data: Some(serde_json::to_value(self.error_type).unwrap()),
+        }
+    }
+    pub fn header_msg(&self) -> String {
+        match &self.id {
+            Some(id) => format!("{} {}", self.level.gen_header(id), self.message),
+            None => self.message.clone(),
+        }
+    }
+}
+
 pub fn checkerror<P: AsRef<Path>>(
     local_path: &P,
     source: &str,
@@ -68,7 +101,7 @@ pub fn checkerror<P: AsRef<Path>>(
         use_lint,
         use_extra_cmake_lint,
     }: LintConfigInfo,
-) -> Option<Vec<Diagnostic>> {
+) -> Option<Vec<CMakeDiagnostic>> {
     use std::thread;
     let local_path = local_path.as_ref();
     thread::scope(|s| {
@@ -108,7 +141,7 @@ fn run_cmake_lint<P: AsRef<Path>>(
     path: P,
     use_extra_cmake_lint: bool,
     contexts: &Vec<&str>,
-) -> Option<Vec<Diagnostic>> {
+) -> Option<Vec<CMakeDiagnostic>> {
     if use_extra_cmake_lint {
         return run_extra_lint(path);
     }
@@ -133,22 +166,16 @@ fn run_cmake_lint<P: AsRef<Path>>(
                 start: pointx,
                 end: pointy,
             };
-            info.push(Diagnostic {
+            info.push(CMakeDiagnostic {
                 range,
-                message: message.into(),
-                severity: Some(DiagnosticSeverity::Warning),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message,
+                error_type: ErrorType::Length {
+                    length: len as u32,
+                    max: max_len as u32,
+                },
+                id: Some(C_LINE_TOO_LONG.get_id().to_owned()),
+                level: rules::Level::Conversion,
                 tags: None,
-                data: Some(
-                    serde_json::to_value(ErrorType::Length {
-                        length: len as u32,
-                        max: max_len as u32,
-                    })
-                    .unwrap(),
-                ),
             });
         }
     }
@@ -157,7 +184,7 @@ fn run_cmake_lint<P: AsRef<Path>>(
 pub static LENGTH_LINT_REGEX: LazyLock<regex::Regex> =
     LazyLock::new(|| regex::Regex::new(r"((?<length>\d+)/(?<max>\d+))").unwrap());
 
-fn run_extra_lint<P: AsRef<Path>>(path: P) -> Option<Vec<Diagnostic>> {
+fn run_extra_lint<P: AsRef<Path>>(path: P) -> Option<Vec<CMakeDiagnostic>> {
     let path = path.as_ref();
     if !path.exists() {
         return None;
@@ -170,10 +197,13 @@ fn run_extra_lint<P: AsRef<Path>>(path: P) -> Option<Vec<Diagnostic>> {
 
     for input in output_str.lines() {
         if let Some(m) = LINT_REGEX.captures(input) {
-            let severity = match m.name("severity").unwrap().as_str() {
-                "E" => DiagnosticSeverity::Error,
-                "W" => DiagnosticSeverity::Warning,
-                _ => DiagnosticSeverity::Information,
+            use rules::Level;
+            let level = match m.name("severity").unwrap().as_str() {
+                "E" => Level::Error,
+                "W" => Level::Warning,
+                "R" => Level::Refactor,
+                "F" => Level::Fatal,
+                _ => Level::Conversion,
             };
             let row = m.name("line").unwrap().as_str().parse().unwrap_or(1) - 1;
             let column = m
@@ -196,16 +226,13 @@ fn run_extra_lint<P: AsRef<Path>>(path: P) -> Option<Vec<Diagnostic>> {
                 character: column,
             };
             let range = tower_lsp::lsp_types::Range { start, end: start };
-            info.push(Diagnostic {
+            info.push(CMakeDiagnostic {
                 range,
-                message: message.into(),
-                severity: Some(severity),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message,
+                error_type,
+                id: None,
+                level,
                 tags: None,
-                data: Some(serde_json::to_value(error_type).unwrap()),
             });
         }
     }
@@ -224,7 +251,7 @@ fn checkerror_inner<P: AsRef<Path>>(
     source: &str,
     input: tree_sitter::Node,
     use_lint: bool,
-) -> Option<Vec<Diagnostic>> {
+) -> Option<Vec<CMakeDiagnostic>> {
     use tower_lsp::lsp_types::Range;
     if input.is_error() {
         let pointx = input.start_position().to_position();
@@ -233,21 +260,18 @@ fn checkerror_inner<P: AsRef<Path>>(
             start: pointx,
             end: pointy,
         };
-        return Some(vec![Diagnostic {
+        return Some(vec![CMakeDiagnostic {
             range,
-            message: E_GRAMMAR_ERROR.gen_msg().into(),
-            severity: Some(DiagnosticSeverity::Error),
-            code: None,
-            code_description: None,
-            source: None,
-            related_information: None,
+            message: E_GRAMMAR_ERROR.gen_msg(),
+            error_type: ErrorType::Gammar,
+            id: Some(E_GRAMMAR_ERROR.get_id().to_owned()),
+            level: E_GRAMMAR_ERROR.get_level(),
             tags: None,
-            data: Some(serde_json::to_value(ErrorType::Gammar).unwrap()),
         }]);
     }
     let source_bytes = source.as_bytes();
     let local_path = local_path.as_ref();
-    let mut output = vec![];
+    let mut output: Vec<CMakeDiagnostic> = vec![];
 
     let query_error = Query::new(&TREESITTER_CMAKE_LANGUAGE, ERROR_QUERY).unwrap();
     let mut cursor_e = QueryCursor::new();
@@ -261,16 +285,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                 start: pointx,
                 end: pointy,
             };
-            output.push(Diagnostic {
+            output.push(CMakeDiagnostic {
+                error_type: ErrorType::Gammar,
                 range,
-                message: E_GRAMMAR_ERROR.gen_msg().into(),
-                severity: Some(DiagnosticSeverity::Error),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message: E_GRAMMAR_ERROR.gen_msg(),
+                level: E_GRAMMAR_ERROR.get_level(),
+                id: Some(E_GRAMMAR_ERROR.get_id().to_owned()),
                 tags: None,
-                data: Some(serde_json::to_value(ErrorType::Gammar).unwrap()),
             });
         }
     }
@@ -290,22 +311,16 @@ fn checkerror_inner<P: AsRef<Path>>(
                 end: pointy,
             };
 
-            output.push(Diagnostic {
+            output.push(CMakeDiagnostic {
                 range,
-                message: hint.into(),
-                severity: Some(DiagnosticSeverity::Hint),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message: hint,
+                error_type: ErrorType::UpLowerCase {
+                    command_case,
+                    name: name.to_owned(),
+                },
+                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                level: C_UPDOWNCASE.get_level(),
                 tags: None,
-                data: Some(
-                    serde_json::to_value(ErrorType::UpLowerCase {
-                        command_case,
-                        name: name.to_owned(),
-                    })
-                    .unwrap(),
-                ),
             });
         }
         for fun_node in functions {
@@ -322,22 +337,16 @@ fn checkerror_inner<P: AsRef<Path>>(
                 end: pointy,
             };
 
-            output.push(Diagnostic {
+            output.push(CMakeDiagnostic {
                 range,
-                message: hint.into(),
-                severity: Some(DiagnosticSeverity::Hint),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message: hint,
+                error_type: ErrorType::UpLowerCase {
+                    command_case,
+                    name: name.to_owned(),
+                },
+                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                level: C_UPDOWNCASE.get_level(),
                 tags: None,
-                data: Some(
-                    serde_json::to_value(ErrorType::UpLowerCase {
-                        command_case,
-                        name: name.to_owned(),
-                    })
-                    .unwrap(),
-                ),
             });
         }
     }
@@ -356,16 +365,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                 end: pointy,
             };
             let message = W_DEPRECATED.gen_msg(name);
-            output.push(Diagnostic {
+            output.push(CMakeDiagnostic {
                 range,
-                message: message.into(),
-                severity: Some(DiagnosticSeverity::Warning),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
-                tags: None,
-                data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
+                message,
+                error_type: ErrorType::Other,
+                id: Some(W_DEPRECATED.get_id().to_owned()),
+                level: W_DEPRECATED.get_level(),
+                tags: Some(vec![DiagnosticTag::Deprecated]),
             });
         }
 
@@ -380,22 +386,16 @@ fn checkerror_inner<P: AsRef<Path>>(
                 start: pointx,
                 end: pointy,
             };
-            output.push(Diagnostic {
+            output.push(CMakeDiagnostic {
                 range,
-                message: hint.into(),
-                severity: Some(DiagnosticSeverity::Hint),
-                code: None,
-                code_description: None,
-                source: None,
-                related_information: None,
+                message: hint,
+                error_type: ErrorType::UpLowerCase {
+                    command_case,
+                    name: name.to_owned(),
+                },
+                id: Some(C_UPDOWNCASE.get_id().to_owned()),
+                level: C_UPDOWNCASE.get_level(),
                 tags: None,
-                data: Some(
-                    serde_json::to_value(ErrorType::UpLowerCase {
-                        command_case,
-                        name: name.to_owned(),
-                    })
-                    .unwrap(),
-                ),
             });
         }
         let lowercase_name = name.to_lowercase();
@@ -414,16 +414,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                     end: pointy,
                 };
                 if errorpackages.contains(&name.to_string()) {
-                    output.push(Diagnostic {
+                    output.push(CMakeDiagnostic {
                         range,
-                        message: W_MISSING_PACKAGE.gen_msg(name).into(),
-                        severity: Some(DiagnosticSeverity::Error),
-                        code: None,
-                        code_description: None,
-                        source: None,
-                        related_information: None,
+                        message: W_MISSING_PACKAGE.gen_msg(name),
+                        error_type: ErrorType::Other,
+                        id: Some(W_MISSING_PACKAGE.get_id().to_owned()),
+                        level: W_MISSING_PACKAGE.get_level(),
                         tags: None,
-                        data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                     });
                 }
             }
@@ -449,16 +446,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                     start: pointx,
                     end: pointy,
                 };
-                output.push(Diagnostic {
+                output.push(CMakeDiagnostic {
                     range,
-                    message: E_INCLUDE_NO_ARGUMENT.gen_msg().into(),
-                    severity: Some(DiagnosticSeverity::Error),
-                    code: None,
-                    code_description: None,
-                    source: None,
-                    related_information: None,
+                    message: E_INCLUDE_NO_ARGUMENT.gen_msg(),
+                    error_type: ErrorType::Other,
+                    id: Some(E_INCLUDE_NO_ARGUMENT.get_id().to_owned()),
+                    level: E_INCLUDE_NO_ARGUMENT.get_level(),
                     tags: None,
-                    data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                 });
                 continue;
             }
@@ -482,30 +476,24 @@ fn checkerror_inner<P: AsRef<Path>>(
                             end: pointy,
                         };
                         if lowercase_name == "add_subdirectory" {
-                            output.push(Diagnostic {
+                            output.push(CMakeDiagnostic {
                                 range,
-                                message: W_ADD_SUBDIRECTORY_A_FILE.gen_msg(&path_name).into(),
-                                severity: Some(DiagnosticSeverity::Error),
-                                code: None,
-                                code_description: None,
-                                source: None,
-                                related_information: None,
+                                message: W_ADD_SUBDIRECTORY_A_FILE.gen_msg(&path_name),
+                                error_type: ErrorType::Other,
+                                id: Some(W_ADD_SUBDIRECTORY_A_FILE.get_id().to_owned()),
+                                level: W_ADD_SUBDIRECTORY_A_FILE.get_level(),
                                 tags: None,
-                                data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                             });
                             continue;
                         }
                         if scanner_include_error(include_path) {
-                            output.push(Diagnostic {
+                            output.push(CMakeDiagnostic {
                                 range,
-                                message: W_INCLUDE_FILE_ERROR.gen_msg(&path_name).into(),
-                                severity: Some(DiagnosticSeverity::Error),
-                                code: None,
-                                code_description: None,
-                                source: None,
-                                related_information: None,
+                                message: W_INCLUDE_FILE_ERROR.gen_msg(&path_name),
+                                error_type: ErrorType::Other,
+                                id: Some(W_INCLUDE_FILE_ERROR.get_id().to_owned()),
+                                level: W_INCLUDE_FILE_ERROR.get_level(),
                                 tags: None,
-                                data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                             });
                         }
                     } else {
@@ -518,16 +506,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                             start: pointx,
                             end: pointy,
                         };
-                        output.push(Diagnostic {
+                        output.push(CMakeDiagnostic {
                             range,
-                            message: W_INCLUDE_A_DIR.gen_msg(&path_name).into(),
-                            severity: Some(DiagnosticSeverity::Error),
-                            code: None,
-                            code_description: None,
-                            source: None,
-                            related_information: None,
+                            message: W_INCLUDE_A_DIR.gen_msg(&path_name),
+                            error_type: ErrorType::Other,
+                            id: Some(W_INCLUDE_A_DIR.get_id().to_owned()),
+                            level: W_INCLUDE_A_DIR.get_level(),
                             tags: None,
-                            data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                         });
                     }
                 }
@@ -543,16 +528,13 @@ fn checkerror_inner<P: AsRef<Path>>(
                         start: pointx,
                         end: pointy,
                     };
-                    output.push(Diagnostic {
+                    output.push(CMakeDiagnostic {
                         range,
-                        message: message.into(),
-                        severity: Some(DiagnosticSeverity::Warning),
-                        code: None,
-                        code_description: None,
-                        source: None,
-                        related_information: None,
+                        message,
+                        error_type: ErrorType::Other,
+                        id: Some(E_FILE_OR_DIR_MISSING.get_id().to_owned()),
+                        level: E_FILE_OR_DIR_MISSING.get_level(),
                         tags: None,
-                        data: Some(serde_json::to_value(ErrorType::Other).unwrap()),
                     });
                 }
             }
@@ -589,6 +571,7 @@ mod tests {
     use super::*;
     #[cfg(not(windows))]
     use crate::fileapi::{cache, set_cache_data};
+    use tower_lsp::lsp_types::{Diagnostic, DiagnosticSeverity};
 
     #[cfg(not(windows))]
     #[test]
@@ -639,8 +622,12 @@ add_subdirectory("unexist_subdir")
         parse.set_language(&TREESITTER_CMAKE_LANGUAGE).unwrap();
         let thetree = parse.parse(gammar_file_src, None).unwrap();
 
-        let check_result =
-            checkerror_inner(top_cmake, gammar_file_src, thetree.root_node(), false).unwrap();
+        let check_result: Vec<Diagnostic> =
+            checkerror_inner(top_cmake, gammar_file_src, thetree.root_node(), false)
+                .unwrap()
+                .into_iter()
+                .map(|diagnostic| diagnostic.into_lsp_diagnostic())
+                .collect();
 
         use tower_lsp::lsp_types::Range;
         assert_eq!(
@@ -658,11 +645,11 @@ add_subdirectory("unexist_subdir")
                         }
                     },
                     message: format!(
-                        "[E1125] File \"{}\" does not exist or is inaccessible",
+                        "File \"{}\" does not exist or is inaccessible",
                         hello_cmake_error.display()
                     )
                     .into(),
-                    severity: Some(DiagnosticSeverity::Warning),
+                    severity: Some(DiagnosticSeverity::Error),
                     code: None,
                     code_description: None,
                     source: None,
@@ -682,11 +669,11 @@ add_subdirectory("unexist_subdir")
                         },
                     },
                     message: format!(
-                        "[E1125] Directory \"{}\" does not exist or is inaccessible",
+                        "Directory \"{}\" does not exist or is inaccessible",
                         unexist_subdir.display()
                     )
                     .into(),
-                    severity: Some(DiagnosticSeverity::Warning),
+                    severity: Some(DiagnosticSeverity::Error),
                     code: None,
                     code_description: None,
                     source: None,
@@ -735,13 +722,17 @@ include(abcd.text)
         use tower_lsp::lsp_types::Range;
         let input = thetree.root_node();
         assert_eq!(
-            checkerror_inner(std::path::Path::new("."), source, input, true,),
-            Some(vec![Diagnostic {
+            checkerror_inner(std::path::Path::new("."), source, input, true)
+                .unwrap()
+                .into_iter()
+                .map(|diagnostic| diagnostic.into_lsp_diagnostic())
+                .collect::<Vec<Diagnostic>>(),
+            vec![Diagnostic {
                 range: Range {
                     start: input.start_position().to_position(),
                     end: input.end_position().to_position()
                 },
-                message: "[E1123] Grammar Error".into(),
+                message: "Grammar Error".into(),
                 severity: Some(DiagnosticSeverity::Error),
                 code: None,
                 code_description: None,
@@ -749,7 +740,7 @@ include(abcd.text)
                 related_information: None,
                 tags: None,
                 data: Some(serde_json::to_value(ErrorType::Gammar).unwrap()),
-            }])
+            }]
         );
     }
 
