@@ -5,7 +5,6 @@ mod test;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::process::exit;
 use std::sync::RwLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -513,7 +512,7 @@ impl LanguageServer for Backend {
         if let Some(project_root) = self.root_path() {
             cache_project_data(project_root).await;
         }
-        exit(0)
+        Ok(())
     }
 
     async fn did_change_workspace_folders(&self, _: DidChangeWorkspaceFoldersParams) {
