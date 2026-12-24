@@ -1,4 +1,4 @@
-project('neocmakelsp', 'rust', version: '0.12.0', meson_version: '>= 1.1.0')
+project('neocmakelsp', 'rust', version: '0.12.1', meson_version: '>= 1.1.0')
 
 find_program('cargo', version: '>= 1.99')
 
