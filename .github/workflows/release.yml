@@ -65,7 +65,7 @@ jobs:
             build-target: aarch64-pc-windows-msvc
             build-tool: cargo
           - target: universal-apple-darwin
-            os: macos-14
+            os: macos-15
             build-target: universal-apple-darwin
             build-tool: cargo
       fail-fast: false
